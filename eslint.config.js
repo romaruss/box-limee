@@ -29,9 +29,16 @@ export default withVueTs(
   },
   {
     name: 'app/node-globals',
-    files: ['server/**/*.ts', 'vite.config.ts', 'eslint.config.js'],
+    files: ['vite.config.ts', 'eslint.config.js', 'scripts/**/*.mjs'],
     languageOptions: {
       globals: globals.node,
+    },
+  },
+  {
+    name: 'app/functions-globals',
+    files: ['functions/**/*.ts'],
+    languageOptions: {
+      globals: globals.worker,
     },
   },
   js.configs.recommended,

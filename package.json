@@ -8,26 +8,27 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "predev": "node scripts/copy-lavagna-assets.mjs",
+    "predev": "node scripts/copy-lavagna-assets.mjs && npm run build-only",
     "dev": "run-p dev:web dev:api",
     "dev:web": "vite --host",
-    "dev:api": "tsx watch server/index.ts",
+    "dev:api": "wrangler pages dev dist --port 8788 --persist-to .wrangler/state",
     "prebuild": "node scripts/copy-lavagna-assets.mjs",
     "build": "run-p type-check \"build-only {@}\" --",
-    "preview": "vite preview",
+    "prepreview": "npm run build",
+    "preview": "wrangler pages dev dist --port 8788 --persist-to .wrangler/state",
     "build-only": "vite build",
     "lavagna:dev": "vite --config packages/lavagna/vite.config.ts",
     "lavagna:build": "vite build --config packages/lavagna/vite.config.ts",
     "type-check": "vue-tsc --build --force",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local --persist-to .wrangler/state",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "lint": "eslint . --fix",
     "lint:check": "eslint .",
     "format": "prettier --write src/"
   },
   "dependencies": {
-    "@fastify/cors": "^11.4.3",
-    "better-sqlite3": "^13.2.0",
-    "fastify": "^5.12.8",
     "firebase": "^13.4.0",
+    "hono": "^5.0.6",
     "jose": "^5.10.0",
     "onnxruntime-web": "^1.31.1",
     "pinia": "^2.1.7",
@@ -36,9 +37,9 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
     "@eslint/js": "^10.0.1",
     "@tsconfig/node22": "^22.0.7",
-    "@types/better-sqlite3": "^7.6.11",
     "@types/node": "^22.19.19",
     "@vitejs/plugin-vue": "^6.1.1",
     "@vue/eslint-config-prettier": "^10.2.0",
@@ -53,10 +54,10 @@
     "prettier": "^3.2.5",
     "sass": "^1.78.0",
     "tailwindcss": "^3.4.3",
-    "tsx": "^4.19.1",
     "typescript": "~5.9.3",
     "vite": "^8.4.1",
-    "vue-tsc": "^3.4.0"
+    "vue-tsc": "^3.4.0",
+    "wrangler": "^4.177.0"
   },
   "overrides": {
     "@grpc/grpc-js": "^1.13.6"

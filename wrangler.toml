@@ -1,3 +1,16 @@
 name = "limeebox"
 compatibility_date = "2026-12-24"
 pages_build_output_dir = "dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "limeebox-db"
+database_id = "9a614562-e353-4abf-bf6d-3815086e0e4e"
+
+[[r2_buckets]]
+binding = "CANVA_BUCKET"
+bucket_name = "limeebox-canva"
+
+[vars]
+APP_BASE_URL = "https://limeebox.pages.dev"
+CANVA_SCOPES = "design:meta:read design:content:read"

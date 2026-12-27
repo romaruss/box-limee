@@ -503,9 +503,9 @@ su pagine A4 reali (2 colonne × 4 righe), stampabili o esportabili in PDF dal b
 
 ### Stack
 - **Frontend:** Vue 3 (integrato nel sito esistente) + Tailwind.
-- **Backend:** Fastify + `better-sqlite3` (database `data/schede.db`).
+- **Backend:** Cloudflare Pages Functions (Hono) + D1 (`DB`) + R2 (`CANVA_BUCKET`).
 - **Validazione:** Zod condiviso tra client e server (`shared/schema.ts`).
-- **Auth:** rimandata (autore locale, `authorId = "local"`).
+- **Auth:** Firebase ID token verificato lato Functions; `ADMIN_UIDS` promuove gli amministratori.
 
 ### Geometria A4
 - Pagina `210mm × 297mm`, margini `10mm`, area utile `190mm × 277mm`.
@@ -513,12 +513,12 @@ su pagine A4 reali (2 colonne × 4 righe), stampabili o esportabili in PDF dal b
 - Slot `1×1` = `93mm × 66.25mm`; `colsSpan` 1–2, `rowsSpan` 1–4.
 - CSS Grid con dimensioni in `mm`, `overflow: hidden` sugli slot (nessuna espansione).
 
-### Backend (porta 3001, proxata da Vite su `/api`)
+### Backend (Pages Functions in `functions/`, proxy Vite su `/api`)
 - `GET/POST /api/activities`, `GET/PUT/DELETE /api/activities/:id`
 - `GET/POST /api/sheets`, `GET/PUT/DELETE /api/sheets/:id`
 - `GET /api/health`
-- Seed automatico: 3 attività aritmetiche al primo avvio + 1 campione per ciascun
-  nuovo tipo (flag `seed_extra_v1` nella tabella `settings`, niente duplicati).
+- Schema D1 in `migrations/0001_schema.sql`; seed idempotente in `migrations/0002_seed.sql`
+  (3 attività aritmetiche + 1 campione per ciascun nuovo tipo).
 
 ### Tipi di attività
 - `arithmetic_grid` — operazioni generate (add/sub/mul/div/miste) con seed.
@@ -526,8 +526,8 @@ su pagine A4 reali (2 colonne × 4 righe), stampabili o esportabili in PDF dal b
 - `cloze` — testo bucato: buchi indicati con `___`, banco delle parole opzionale.
 - `true_false` — vero o falso: affermazioni con risposta corretta opzionale.
 - `open_questions` — domande aperte con numero di righe per la risposta.
-- `canva_design` — pagina importata da Canva (PNG o PDF), inserita come `2×4` slot
-  ma ridimensionabile nel compositore.
+- `canva_design` — pagina PNG importata da Canva, salvata su R2 e inserita come
+  `2×4` slot ma ridimensionabile nel compositore.
 - Tutte le risposte sono a **testo libero** per ora (lo studente scrive); i campi
   "risposta corretta" restano nel modello per la futura correzione automatica via DB.
 - Tipi già nello schema ma non ancora editabili: `word_problem`, `unplugged_coding`, `rich_text_box`.
@@ -544,7 +544,7 @@ su pagine A4 reali (2 colonne × 4 righe), stampabili o esportabili in PDF dal b
 
 ### Checklist schede didattiche
 - [x] Schema Zod condiviso (attività + schede + validazione sovrapposizioni)
-- [x] Backend Fastify + SQLite con CRUD e seed
+- [x] Backend Cloudflare Pages Functions + D1/R2 con CRUD e seed
 - [x] Client API + generatore operazioni deterministico (seed)
 - [x] Componenti A4/slot/renderer + CSS stampa
 - [x] Catalogo, authoring attività e compositore scheda
@@ -553,10 +553,10 @@ su pagine A4 reali (2 colonne × 4 righe), stampabili o esportabili in PDF dal b
 - [x] Editor multi-tipo con anteprima live
 - [x] Renderer per matching, testo bucato, vero/falso e domande aperte
 - [x] Campioni seed per i nuovi tipi
-- [ ] Verifica runtime su Docker dopo rebuild (tutti i tipi)
+- [ ] Verifica runtime su Cloudflare con D1/R2 (a cura dell'utente)
 
-> Per attivare: `docker compose up -d --build` (nuove dipendenze native). Se il
-> container riusa vecchi `node_modules`, usare `docker compose down -v` prima del rebuild.
+> Per lo sviluppo locale: `npm run db:migrate:local` e `npm run dev` (Vite + Wrangler).
+> Per il deploy: applicare le migrazioni D1 e pubblicare con il workflow Pages.
 
 ## 20. Integrazione Canva (import design)
 
@@ -564,40 +564,35 @@ Collegamento OAuth all'account Canva per importare design come pagine A4.
 
 ### Flusso
 1. `/schede/canva` mostra lo stato dell'integrazione.
-2. "Collega Canva" → il backend genera l'URL OAuth 2.0 con PKCE.
-3. Canva reindirizza a `/api/canva/callback`; il backend scambia il code e salva
-   access/refresh token in SQLite (`settings`, chiave `canva_tokens`).
+2. "Collega Canva" → le Pages Functions generano l'URL OAuth 2.0 con PKCE.
+3. Canva reindirizza a `/api/canva/callback`; la Function scambia il code e salva
+   access/refresh token in D1 (`settings`, chiave `canva_tokens`).
 4. La UI elenca i design (`GET /api/canva/designs`).
-5. Import: `POST /api/canva/import` → export job Canva, download, salvataggio in
-   `data/canva/`, creazione attività `canva_design` (layout `2×4`).
-6. PNG: una attività per pagina. PDF: file originale salvato; se `pdftoppm`
-   (`poppler-utils`) è disponibile viene convertito in PNG per la stampa, altrimenti
-   resta come allegato PDF.
+5. Import: `POST /api/canva/import` → export job Canva PNG, download, salvataggio
+   degli oggetti nel bucket R2 (`CANVA_BUCKET`), creazione attività `canva_design` (`2×4`).
+6. Ogni pagina esportata diventa una attività; gli asset sono serviti da
+   `/api/canva/assets/:id` leggendo da R2. I PDF non sono più gestiti.
 
 ### Configurazione
 - Canva Developer Portal → creare un'app "Canva for your platform" **Public** (non
   Private, riservata a Canva Enterprise) con scope `design:meta:read design:content:read`.
 - Redirect URL: `${APP_BASE_URL}/api/canva/callback`.
-- Variabili nel `.env` del container:
+- Secret Cloudflare Pages (o `.dev.vars` in locale):
   ```
   CANVA_CLIENT_ID=...
   CANVA_CLIENT_SECRET=...
-  APP_BASE_URL=https://matematica.romaruss.freeddns.org
   # opzionali
-  CANVA_REDIRECT_URI=...
-  CANVA_SCOPES=design:meta:read design:content:read
   CANVA_ADMIN_TOKEN=...
-  CANVA_PDF_DPI=200
-  CANVA_DATA_DIR=/app/data/canva
+  CANVA_REDIRECT_URI=...
   ```
+  `APP_BASE_URL` e `CANVA_SCOPES` sono variabili in `wrangler.toml`.
 - `CANVA_ADMIN_TOKEN` è opzionale ma consigliato se il sito è raggiungibile da Internet:
   protegge le rotte Canva (lista/import/scollega) con header `X-Canva-Admin-Token`;
   la UI lo chiede e lo tiene in `sessionStorage`.
-- `data/**` (database SQLite e file Canva) non deve essere servito da Vite: è bloccato
-  sia da `server.fs.deny` sia dal plugin `block-private-data` in `vite.config.ts`.
-- Gli asset Canva sono serviti solo da `/api/canva/assets/:id` con UUID non indovinabile.
-- Riavviare/ricostruire: `docker compose up -d --build` (serve `poppler-utils` per
-  convertire i PDF).
+- Gli asset Canva sono salvati in R2 e serviti solo da `/api/canva/assets/:id` con UUID
+  non indovinabile.
+- I dati locali storici possono essere importati con `scripts/migrate-local-data.mjs`
+  (vedi README).
 
 ### API
 - `GET /api/canva/status`
@@ -609,17 +604,15 @@ Collegamento OAuth all'account Canva per importare design come pagine A4.
 - `GET /api/canva/assets/:id`
 
 ### Dati
-- `canva_oauth_states`: state PKCE temporaneo.
-- `canva_assets`: metadati dei file scaricati (PNG/PDF) in `data/canva/`.
+- `canva_oauth_states`: state PKCE temporaneo in D1.
+- `canva_assets`: metadati in D1 con `objectKey` del file su R2.
 - Token in `settings` (`canva_tokens`), mai esposti al browser.
 
 ### Checklist Canva
 - [x] Schema `canva_design` + renderer
-- [x] OAuth PKCE + refresh token + storage SQLite
-- [x] Lista design + export/import + download asset
-- [x] Conversione PDF→PNG con poppler (fallback PDF)
-- [x] `poppler-utils` nel Dockerfile
+- [x] OAuth PKCE + refresh token + storage D1
+- [x] Lista design + export/import PNG + asset su R2
+- [x] Rimozione conversione PDF/poppler
 - [x] UI `/schede/canva` + pulsante nel catalogo
 - [x] Protezione opzionale con `CANVA_ADMIN_TOKEN`
-- [x] Blocco accesso diretto a `data/` da Vite
-- [ ] Configurazione app Canva e verifica runtime su Docker (a cura dell'utente)
+- [ ] Configurazione app Canva e verifica runtime su Cloudflare (a cura dell'utente)

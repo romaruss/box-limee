@@ -1,13 +1,6 @@
-import { execFile } from 'node:child_process'
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
-import { readdir, rename, writeFile } from 'node:fs/promises'
-import { basename, resolve } from 'node:path'
-import { promisify } from 'node:util'
-import type { ActivityDefinition, ActivityMetadata } from '../shared/schema'
-import { db } from './db'
-
-const execFileAsync = promisify(execFile)
+import type { ActivityDefinition, ActivityMetadata } from '../../shared/schema'
+import { execute, getSetting, queryFirst, setSetting } from './db'
+import type { Bindings } from './env'
 
 const CANVA_API_URL = 'https://api.canva.com/rest/v1'
 const CANVA_AUTH_URL = 'https://www.canva.com/api/oauth/authorize'
@@ -15,21 +8,6 @@ const CANVA_TOKEN_URL = 'https://api.canva.com/rest/v1/oauth/token'
 const TOKEN_SETTING_KEY = 'canva_tokens'
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000
 const EXPORT_TIMEOUT_MS = 90 * 1000
-
-const clientId = process.env.CANVA_CLIENT_ID?.trim()
-const clientSecret = process.env.CANVA_CLIENT_SECRET?.trim()
-const appBaseUrl = (process.env.APP_BASE_URL ?? 'http://localhost:3022').replace(/\/+$/, '')
-const redirectUri =
-  process.env.CANVA_REDIRECT_URI?.trim() || `${appBaseUrl}/api/canva/callback`
-const scopes = process.env.CANVA_SCOPES?.trim() || 'design:meta:read design:content:read'
-const canvaDataDir = process.env.CANVA_DATA_DIR ?? resolve(process.cwd(), 'data', 'canva')
-const configuredDpi = Number(process.env.CANVA_PDF_DPI ?? 200)
-const pdfDpi =
-  Number.isFinite(configuredDpi) && configuredDpi >= 72
-    ? Math.min(600, Math.round(configuredDpi))
-    : 200
-
-mkdirSync(canvaDataDir, { recursive: true })
 
 export class CanvaError extends Error {
   status: number
@@ -41,6 +19,14 @@ export class CanvaError extends Error {
     this.status = status
     this.code = code
   }
+}
+
+interface CanvaConfig {
+  clientId?: string
+  clientSecret?: string
+  appBaseUrl: string
+  redirectUri: string
+  scopes: string
 }
 
 interface CanvaTokens {
@@ -69,6 +55,18 @@ interface CanvaDesignApi {
   page_count?: number
   updated_at?: number | string
   urls?: { edit_url?: string; view_url?: string }
+}
+
+function canvaConfig(env: Bindings): CanvaConfig {
+  const appBaseUrl = (env.APP_BASE_URL?.trim() || 'http://localhost:8788').replace(/\/+$/, '')
+  return {
+    clientId: env.CANVA_CLIENT_ID?.trim() || undefined,
+    clientSecret: env.CANVA_CLIENT_SECRET?.trim() || undefined,
+    appBaseUrl,
+    redirectUri:
+      env.CANVA_REDIRECT_URI?.trim() || `${appBaseUrl}/api/canva/callback`,
+    scopes: env.CANVA_SCOPES?.trim() || 'design:meta:read design:content:read',
+  }
 }
 
 function toIsoDate(value?: number | string): string | undefined {
@@ -106,8 +104,7 @@ export interface CanvaAssetRecord {
   title: string
   format: 'png' | 'pdf'
   mimeType: string
-  fileName: string
-  filePath: string
+  objectKey: string
   page: number
   totalPages: number
   createdAt: string
@@ -125,7 +122,7 @@ export interface CanvaAssetSummary {
 export interface CanvaImportInput {
   designId: string
   title?: string
-  format: 'png' | 'pdf'
+  format: 'png'
   pages?: number[]
   subject?: ActivityMetadata['subject']
   grade?: number[]
@@ -137,36 +134,23 @@ export interface CanvaImportInput {
 export interface CanvaImportResult {
   activities: ActivityDefinition[]
   assets: CanvaAssetSummary[]
-  pdfAsset?: CanvaAssetSummary
 }
 
-export function canvaConfigured(): boolean {
-  return Boolean(clientId && clientSecret)
+export function canvaConfigured(env: Bindings): boolean {
+  const config = canvaConfig(env)
+  return Boolean(config.clientId && config.clientSecret)
 }
 
-export function canvaRedirectUri(): string {
-  return redirectUri
+export function canvaRedirectUri(env: Bindings): string {
+  return canvaConfig(env).redirectUri
 }
 
-export function canvaAppBaseUrl(): string {
-  return appBaseUrl
+export function canvaAppBaseUrl(env: Bindings): string {
+  return canvaConfig(env).appBaseUrl
 }
 
-function getSetting(key: string): string | undefined {
-  const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as
-    | { value: string }
-    | undefined
-  return row?.value
-}
-
-function setSetting(key: string, value: string): void {
-  db.prepare(
-    'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-  ).run(key, value)
-}
-
-function getStoredTokens(): CanvaTokens | null {
-  const raw = getSetting(TOKEN_SETTING_KEY)
+async function getStoredTokens(env: Bindings): Promise<CanvaTokens | null> {
+  const raw = await getSetting(env.DB, TOKEN_SETTING_KEY)
   if (!raw) return null
 
   try {
@@ -190,37 +174,50 @@ function getStoredTokens(): CanvaTokens | null {
   return null
 }
 
-function saveTokens(tokens: CanvaTokens): void {
-  setSetting(TOKEN_SETTING_KEY, JSON.stringify(tokens))
+async function saveTokens(env: Bindings, tokens: CanvaTokens): Promise<void> {
+  await setSetting(env.DB, TOKEN_SETTING_KEY, JSON.stringify(tokens))
 }
 
-export function isCanvaConnected(): boolean {
-  return Boolean(getStoredTokens()?.refreshToken)
+export async function isCanvaConnected(env: Bindings): Promise<boolean> {
+  return Boolean((await getStoredTokens(env))?.refreshToken)
 }
 
-export function clearCanvaTokens(): void {
-  db.prepare('DELETE FROM settings WHERE key = ?').run(TOKEN_SETTING_KEY)
+export async function clearCanvaTokens(env: Bindings): Promise<void> {
+  await execute(env.DB, 'DELETE FROM settings WHERE key = ?', TOKEN_SETTING_KEY)
+}
+
+function toBase64Url(bytes: Uint8Array): string {
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+}
+
+async function sha256Base64Url(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))
+  return toBase64Url(new Uint8Array(digest))
 }
 
 async function requestToken(
+  env: Bindings,
   body: Record<string, string>,
   previousRefreshToken?: string,
 ): Promise<CanvaTokens> {
-  if (!clientId || !clientSecret) {
+  const config = canvaConfig(env)
+  if (!config.clientId || !config.clientSecret) {
     throw new CanvaError(
       'Canva non configurato: imposta CANVA_CLIENT_ID e CANVA_CLIENT_SECRET.',
       503,
     )
   }
 
-  const credentials = Buffer.from(`${clientId}:${clientSecret}`).toString('base64')
+  const credentials = btoa(`${config.clientId}:${config.clientSecret}`)
   const response = await fetch(CANVA_TOKEN_URL, {
     method: 'POST',
     headers: {
       Authorization: `Basic ${credentials}`,
       'Content-Type': 'application/x-www-form-urlencoded',
     },
-    body: new URLSearchParams(body),
+    body: new URLSearchParams(body).toString(),
   })
 
   const data = (await response.json().catch(() => null)) as CanvaTokenResponse | null
@@ -243,23 +240,24 @@ async function requestToken(
 
 let refreshInFlight: Promise<CanvaTokens> | null = null
 
-async function refreshAccessToken(): Promise<CanvaTokens> {
+async function refreshAccessToken(env: Bindings): Promise<CanvaTokens> {
   if (refreshInFlight) return refreshInFlight
 
   refreshInFlight = (async () => {
-    const tokens = getStoredTokens()
+    const tokens = await getStoredTokens(env)
     if (!tokens?.refreshToken) {
       throw new CanvaError('Account Canva non collegato.', 401)
     }
 
     const refreshed = await requestToken(
+      env,
       {
         grant_type: 'refresh_token',
         refresh_token: tokens.refreshToken,
       },
       tokens.refreshToken,
     )
-    saveTokens(refreshed)
+    await saveTokens(env, refreshed)
     return refreshed
   })().finally(() => {
     refreshInFlight = null
@@ -268,12 +266,12 @@ async function refreshAccessToken(): Promise<CanvaTokens> {
   return refreshInFlight
 }
 
-async function getAccessToken(forceRefresh = false): Promise<string> {
-  const tokens = getStoredTokens()
+async function getAccessToken(env: Bindings, forceRefresh = false): Promise<string> {
+  const tokens = await getStoredTokens(env)
   if (!tokens) throw new CanvaError('Account Canva non collegato.', 401)
 
   if (forceRefresh || !tokens.accessToken || Date.now() > tokens.expiresAt - 60_000) {
-    const refreshed = await refreshAccessToken()
+    const refreshed = await refreshAccessToken(env)
     return refreshed.accessToken
   }
 
@@ -281,19 +279,20 @@ async function getAccessToken(forceRefresh = false): Promise<string> {
 }
 
 async function canvaApiFetch<T>(
+  env: Bindings,
   path: string,
   init: RequestInit = {},
   retry = true,
 ): Promise<T> {
-  const token = await getAccessToken()
+  const token = await getAccessToken(env)
   const headers = new Headers(init.headers)
   headers.set('Authorization', `Bearer ${token}`)
 
   const response = await fetch(`${CANVA_API_URL}${path}`, { ...init, headers })
 
   if (response.status === 401 && retry) {
-    await refreshAccessToken()
-    return canvaApiFetch<T>(path, init, false)
+    await refreshAccessToken(env)
+    return canvaApiFetch<T>(env, path, init, false)
   }
 
   const body = (await response.json().catch(() => null)) as
@@ -312,45 +311,53 @@ async function canvaApiFetch<T>(
   return body as T
 }
 
-export function createCanvaAuthorizationUrl(): string {
-  if (!canvaConfigured()) {
+export async function createCanvaAuthorizationUrl(env: Bindings): Promise<string> {
+  const config = canvaConfig(env)
+  if (!config.clientId || !config.clientSecret) {
     throw new CanvaError(
       'Canva non configurato: imposta CANVA_CLIENT_ID e CANVA_CLIENT_SECRET.',
       503,
     )
   }
 
-  const state = randomUUID()
-  const verifier = randomBytes(64).toString('base64url')
-  const challenge = createHash('sha256').update(verifier).digest('base64url')
+  const state = crypto.randomUUID()
+  const verifier = toBase64Url(crypto.getRandomValues(new Uint8Array(64)))
+  const challenge = await sha256Base64Url(verifier)
   const now = Date.now()
 
-  db.prepare('DELETE FROM canva_oauth_states WHERE createdAt < ?').run(
-    now - OAUTH_STATE_TTL_MS,
-  )
-  db.prepare(
+  await execute(env.DB, 'DELETE FROM canva_oauth_states WHERE createdAt < ?', now - OAUTH_STATE_TTL_MS)
+  await execute(
+    env.DB,
     'INSERT INTO canva_oauth_states (state, verifier, createdAt) VALUES (?, ?, ?)',
-  ).run(state, verifier, now)
+    state,
+    verifier,
+    now,
+  )
 
   const params = new URLSearchParams({
     code_challenge: challenge,
     code_challenge_method: 'S256',
-    scope: scopes,
+    scope: config.scopes,
     response_type: 'code',
-    client_id: clientId!,
+    client_id: config.clientId,
     state,
-    redirect_uri: redirectUri,
+    redirect_uri: config.redirectUri,
   })
 
   return `${CANVA_AUTH_URL}?${params.toString()}`
 }
 
-export function consumeCanvaOAuthState(state: string): string | null {
-  const row = db
-    .prepare('SELECT verifier, createdAt FROM canva_oauth_states WHERE state = ?')
-    .get(state) as { verifier: string; createdAt: number } | undefined
+export async function consumeCanvaOAuthState(
+  env: Bindings,
+  state: string,
+): Promise<string | null> {
+  const row = await queryFirst<{ verifier: string; createdAt: number }>(
+    env.DB,
+    'SELECT verifier, createdAt FROM canva_oauth_states WHERE state = ?',
+    state,
+  )
 
-  db.prepare('DELETE FROM canva_oauth_states WHERE state = ?').run(state)
+  await execute(env.DB, 'DELETE FROM canva_oauth_states WHERE state = ?', state)
 
   if (!row) return null
   if (Date.now() - row.createdAt > OAUTH_STATE_TTL_MS) return null
@@ -358,16 +365,17 @@ export function consumeCanvaOAuthState(state: string): string | null {
 }
 
 export async function exchangeCanvaAuthorizationCode(
+  env: Bindings,
   code: string,
   verifier: string,
 ): Promise<void> {
-  const tokens = await requestToken({
+  const tokens = await requestToken(env, {
     grant_type: 'authorization_code',
     code,
     code_verifier: verifier,
-    redirect_uri: redirectUri,
+    redirect_uri: canvaRedirectUri(env),
   })
-  saveTokens(tokens)
+  await saveTokens(env, tokens)
 }
 
 function mapDesign(design: CanvaDesignApi): CanvaDesignSummary {
@@ -383,6 +391,7 @@ function mapDesign(design: CanvaDesignApi): CanvaDesignSummary {
 }
 
 export async function listCanvaDesigns(
+  env: Bindings,
   query?: string,
   continuation?: string,
 ): Promise<{ items: CanvaDesignSummary[]; continuation?: string }> {
@@ -396,6 +405,7 @@ export async function listCanvaDesigns(
   if (continuation) params.set('continuation', continuation)
 
   const data = await canvaApiFetch<{ items: CanvaDesignApi[]; continuation?: string }>(
+    env,
     `/designs?${params.toString()}`,
   )
 
@@ -405,8 +415,12 @@ export async function listCanvaDesigns(
   }
 }
 
-async function getCanvaDesign(designId: string): Promise<CanvaDesignSummary> {
+async function getCanvaDesign(
+  env: Bindings,
+  designId: string,
+): Promise<CanvaDesignSummary> {
   const data = await canvaApiFetch<{ design: CanvaDesignApi }>(
+    env,
     `/designs/${encodeURIComponent(designId)}`,
   )
   return mapDesign(data.design)
@@ -417,15 +431,14 @@ function sleep(ms: number): Promise<void> {
 }
 
 async function exportCanvaDesign(
+  env: Bindings,
   designId: string,
-  format: 'png' | 'pdf',
   pages?: number[],
 ): Promise<string[]> {
-  const formatPayload: Record<string, unknown> = { type: format }
-  if (format === 'pdf') formatPayload.size = 'a4'
+  const formatPayload: Record<string, unknown> = { type: 'png' }
   if (pages?.length) formatPayload.pages = pages
 
-  const created = await canvaApiFetch<{ job: CanvaExportJob }>('/exports', {
+  const created = await canvaApiFetch<{ job: CanvaExportJob }>(env, '/exports', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -443,6 +456,7 @@ async function exportCanvaDesign(
     }
     await sleep(1500)
     const polled = await canvaApiFetch<{ job: CanvaExportJob }>(
+      env,
       `/exports/${encodeURIComponent(job.id)}`,
     )
     job = polled.job
@@ -459,132 +473,33 @@ async function exportCanvaDesign(
   return job.urls
 }
 
-async function downloadCanvaFile(url: string, filePath: string): Promise<void> {
+async function storeCanvaObject(
+  env: Bindings,
+  url: string,
+  objectKey: string,
+): Promise<void> {
   const response = await fetch(url)
   if (!response.ok) {
     throw new CanvaError(`Download del file Canva fallito (${response.status}).`, 502)
   }
-  const buffer = Buffer.from(await response.arrayBuffer())
-  await writeFile(filePath, buffer)
+  const buffer = await response.arrayBuffer()
+  if (buffer.byteLength === 0) {
+    throw new CanvaError('Il file esportato da Canva è vuoto.', 502)
+  }
+  await env.CANVA_BUCKET.put(objectKey, buffer, {
+    httpMetadata: { contentType: 'image/png' },
+  })
 }
 
-function insertCanvaAsset(asset: CanvaAssetRecord): void {
-  db.prepare(
-    `INSERT INTO canva_assets
-      (id, designId, title, format, mimeType, fileName, filePath, page, totalPages, createdAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
-    asset.id,
-    asset.designId,
-    asset.title,
-    asset.format,
-    asset.mimeType,
-    asset.fileName,
-    asset.filePath,
-    asset.page,
-    asset.totalPages,
-    asset.createdAt,
-  )
-}
-
-export function getCanvaAsset(id: string): CanvaAssetRecord | undefined {
-  return db.prepare('SELECT * FROM canva_assets WHERE id = ?').get(id) as
-    | CanvaAssetRecord
-    | undefined
-}
-
-async function saveCanvaAsset(
-  url: string,
-  design: CanvaDesignSummary,
-  format: 'png' | 'pdf',
-  page: number,
-  totalPages: number,
-): Promise<CanvaAssetRecord> {
-  const id = randomUUID()
-  const extension = format === 'pdf' ? 'pdf' : 'png'
-  const fileName = `${id}.${extension}`
-  const filePath = resolve(canvaDataDir, fileName)
-
-  await downloadCanvaFile(url, filePath)
-
-  const asset: CanvaAssetRecord = {
+export async function getCanvaAsset(
+  env: Bindings,
+  id: string,
+): Promise<CanvaAssetRecord | null> {
+  return queryFirst<CanvaAssetRecord>(
+    env.DB,
+    'SELECT id, designId, title, format, mimeType, objectKey, page, totalPages, createdAt FROM canva_assets WHERE id = ?',
     id,
-    designId: design.id,
-    title: design.title,
-    format,
-    mimeType: format === 'pdf' ? 'application/pdf' : 'image/png',
-    fileName,
-    filePath,
-    page,
-    totalPages,
-    createdAt: new Date().toISOString(),
-  }
-
-  insertCanvaAsset(asset)
-  return asset
-}
-
-function pageNumberFromFile(fileName: string): number {
-  const match = fileName.match(/-(\d+)\.png$/)
-  return match ? Number(match[1]) : 0
-}
-
-async function convertPdfToPngAssets(
-  pdfAsset: CanvaAssetRecord,
-  design: CanvaDesignSummary,
-  totalPages: number,
-): Promise<CanvaAssetRecord[]> {
-  const prefix = resolve(canvaDataDir, `pdf-${pdfAsset.id}`)
-
-  try {
-    await execFileAsync('pdftoppm', [
-      '-png',
-      '-r',
-      String(pdfDpi),
-      pdfAsset.filePath,
-      prefix,
-    ])
-  } catch (error) {
-    console.warn(
-      'Conversione PDF Canva non disponibile (pdftoppm):',
-      error instanceof Error ? error.message : error,
-    )
-    return []
-  }
-
-  const prefixBase = basename(prefix)
-  const files = (await readdir(canvaDataDir))
-    .filter((name) => name.startsWith(`${prefixBase}-`) && name.endsWith('.png'))
-    .map((name) => ({ name, page: pageNumberFromFile(name) }))
-    .filter((item) => item.page > 0)
-    .sort((a, b) => a.page - b.page)
-
-  const assets: CanvaAssetRecord[] = []
-
-  for (const item of files) {
-    const id = randomUUID()
-    const fileName = `${id}.png`
-    const filePath = resolve(canvaDataDir, fileName)
-    await rename(resolve(canvaDataDir, item.name), filePath)
-
-    const asset: CanvaAssetRecord = {
-      id,
-      designId: design.id,
-      title: design.title,
-      format: 'png',
-      mimeType: 'image/png',
-      fileName,
-      filePath,
-      page: item.page,
-      totalPages: totalPages || files.length,
-      createdAt: new Date().toISOString(),
-    }
-
-    insertCanvaAsset(asset)
-    assets.push(asset)
-  }
-
-  return assets
+  )
 }
 
 function normalizeTitle(value: string): string {
@@ -609,16 +524,13 @@ function createCanvaActivity(
   design: CanvaDesignSummary,
   baseTitle: string,
   input: CanvaImportInput,
-  pdfAssetId?: string,
 ): ActivityDefinition {
   const pageTitle =
-    asset.format !== 'pdf' && asset.totalPages > 1
-      ? `${baseTitle} - pagina ${asset.page}`
-      : baseTitle
+    asset.totalPages > 1 ? `${baseTitle} - pagina ${asset.page}` : baseTitle
   const stamp = new Date().toISOString()
 
   return {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     authorId: input.authorId ?? 'local',
     createdAt: stamp,
     updatedAt: stamp,
@@ -640,7 +552,6 @@ function createCanvaActivity(
         mimeType: asset.mimeType,
         page: asset.page,
         totalPages: asset.totalPages,
-        pdfAssetId,
         viewUrl: design.viewUrl,
         editUrl: design.editUrl,
       },
@@ -648,45 +559,66 @@ function createCanvaActivity(
   }
 }
 
-export async function importCanvaDesign(input: CanvaImportInput): Promise<CanvaImportResult> {
-  if (!canvaConfigured()) {
+export async function importCanvaDesign(
+  env: Bindings,
+  input: CanvaImportInput,
+): Promise<CanvaImportResult> {
+  if (!canvaConfigured(env)) {
     throw new CanvaError(
       'Canva non configurato: imposta CANVA_CLIENT_ID e CANVA_CLIENT_SECRET.',
       503,
     )
   }
 
-  const design = await getCanvaDesign(input.designId)
+  const design = await getCanvaDesign(env, input.designId)
   const baseTitle = normalizeTitle(input.title ?? design.title)
-  const urls = await exportCanvaDesign(input.designId, input.format, input.pages)
+  const urls = await exportCanvaDesign(env, input.designId, input.pages)
+  const totalPages = Math.max(1, design.pageCount ?? urls.length)
+  const assets: CanvaAssetRecord[] = []
 
-  let assets: CanvaAssetRecord[] = []
-  let pdfAsset: CanvaAssetRecord | undefined
-
-  if (input.format === 'pdf') {
-    const totalPages = Math.max(1, design.pageCount ?? 1)
-    pdfAsset = await saveCanvaAsset(urls[0], design, 'pdf', 1, totalPages)
-    const converted = await convertPdfToPngAssets(pdfAsset, design, totalPages)
-    assets = converted.length > 0 ? converted : [pdfAsset]
-  } else {
-    const totalPages = Math.max(1, design.pageCount ?? urls.length)
-    for (let index = 0; index < urls.length; index += 1) {
-      const page = input.pages?.[index] ?? index + 1
-      assets.push(await saveCanvaAsset(urls[index], design, 'png', page, totalPages))
-    }
+  for (let index = 0; index < urls.length; index += 1) {
+    const id = crypto.randomUUID()
+    const objectKey = `${id}.png`
+    await storeCanvaObject(env, urls[index], objectKey)
+    assets.push({
+      id,
+      designId: design.id,
+      title: design.title,
+      format: 'png',
+      mimeType: 'image/png',
+      objectKey,
+      page: input.pages?.[index] ?? index + 1,
+      totalPages,
+      createdAt: new Date().toISOString(),
+    })
   }
 
   const activities = assets.map((asset) =>
-    createCanvaActivity(asset, design, baseTitle, input, pdfAsset?.id),
+    createCanvaActivity(asset, design, baseTitle, input),
   )
 
-  const insert = db.prepare(
-    'INSERT INTO activities (id, title, subject, isPublished, data, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)',
-  )
-
-  const transaction = db.transaction((items: ActivityDefinition[]) => {
-    for (const activity of items) {
-      insert.run(
+  const statements = [
+    ...assets.map((asset) =>
+      env.DB.prepare(
+        `INSERT INTO canva_assets
+          (id, designId, title, format, mimeType, objectKey, page, totalPages, createdAt)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(
+        asset.id,
+        asset.designId,
+        asset.title,
+        asset.format,
+        asset.mimeType,
+        asset.objectKey,
+        asset.page,
+        asset.totalPages,
+        asset.createdAt,
+      ),
+    ),
+    ...activities.map((activity) =>
+      env.DB.prepare(
+        'INSERT INTO activities (id, title, subject, isPublished, data, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      ).bind(
         activity.id,
         activity.metadata.title,
         activity.metadata.subject,
@@ -694,15 +626,14 @@ export async function importCanvaDesign(input: CanvaImportInput): Promise<CanvaI
         JSON.stringify(activity),
         activity.createdAt,
         activity.updatedAt,
-      )
-    }
-  })
+      ),
+    ),
+  ]
 
-  transaction(activities)
+  if (statements.length) await env.DB.batch(statements)
 
   return {
     activities,
     assets: assets.map(toAssetSummary),
-    pdfAsset: pdfAsset ? toAssetSummary(pdfAsset) : undefined,
   }
 }
