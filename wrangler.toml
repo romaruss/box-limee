@@ -1,3 +1,17 @@
 name = "limeebox"
 compatibility_date = "2026-12-24"
 pages_build_output_dir = "dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "limeebox-db"
+# Sostituisci con l'ID restituito da: wrangler d1 create limeebox-db
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[[r2_buckets]]
+binding = "CANVA_BUCKET"
+bucket_name = "limeebox-canva"
+
+[vars]
+APP_BASE_URL = "https://limeebox.pages.dev"
+CANVA_SCOPES = "design:meta:read design:content:read"

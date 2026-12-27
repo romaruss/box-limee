@@ -38,7 +38,6 @@ export interface CanvaAssetSummary {
 export interface CanvaImportInput {
   designId: string
   title?: string
-  format: 'png' | 'pdf'
   pages?: number[]
   subject?: ActivityMetadata['subject']
   grade?: number[]
@@ -48,7 +47,6 @@ export interface CanvaImportInput {
 export interface CanvaImportResult {
   activities: ActivityDefinition[]
   assets: CanvaAssetSummary[]
-  pdfAsset?: CanvaAssetSummary
 }
 
 let adminToken = ''

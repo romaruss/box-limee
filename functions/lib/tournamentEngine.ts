@@ -1,4 +1,3 @@
-import { randomInt, randomUUID } from 'node:crypto'
 import {
   computeGroupStandings,
   computeStandings,
@@ -17,7 +16,17 @@ import {
   type TournamentParticipant,
   type TournamentSettings,
   type TournamentSummary,
-} from '../shared/tournament'
+} from '../../shared/tournament'
+
+function randomInt(maxExclusive: number): number {
+  if (maxExclusive <= 1) return 0
+  const limit = Math.floor(0x100000000 / maxExclusive) * maxExclusive
+  const values = new Uint32Array(1)
+  do {
+    crypto.getRandomValues(values)
+  } while (values[0] >= limit)
+  return values[0] % maxExclusive
+}
 
 function shuffle<T>(items: T[]): T[] {
   const copy = [...items]
@@ -65,7 +74,7 @@ interface MakeMatchOptions {
 function makeMatch(options: MakeMatchOptions): TournamentMatch {
   if (!options.playerBId) {
     return {
-      id: randomUUID(),
+      id: crypto.randomUUID(),
       stage: options.stage,
       group: options.group,
       round: options.round,
@@ -85,7 +94,7 @@ function makeMatch(options: MakeMatchOptions): TournamentMatch {
   }
 
   return {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     stage: options.stage,
     group: options.group,
     round: options.round,
@@ -278,7 +287,7 @@ function qualifierSeeds(tournament: Tournament): string[] {
     ])
   }
 
-  const pools: string[][] = []
+  const pools: string[] = []
   for (let rank = 0; rank < qualifiers; rank += 1) {
     pools.push(...groups.map((group) => group[rank]).filter(Boolean))
   }
@@ -389,7 +398,7 @@ export function createTournament(
   input: TournamentCreateInput,
 ): Tournament {
   const participants: TournamentParticipant[] = classroom.students.map((name) => ({
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     name,
   }))
 
@@ -412,7 +421,7 @@ export function createTournament(
 
   const now = new Date().toISOString()
   const tournament: Tournament = {
-    id: randomUUID(),
+    id: crypto.randomUUID(),
     ownerId,
     classId: classroom.id,
     className: classroom.name,

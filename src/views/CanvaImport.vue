@@ -30,7 +30,6 @@ const adminTokenInput = ref('')
 
 const importForm = reactive({
   title: '',
-  format: 'png' as 'png' | 'pdf',
   subject: 'altro' as ActivityMetadata['subject'],
   grades: [1] as number[],
   tags: 'canva',
@@ -124,7 +123,6 @@ async function disconnect() {
 function selectDesign(design: CanvaDesign) {
   selected.value = design
   importForm.title = design.title
-  importForm.format = 'png'
   result.value = null
   error.value = ''
   notice.value = ''
@@ -153,7 +151,6 @@ async function importDesign() {
     const imported = await canvaApi.importDesign({
       designId: selected.value.id,
       title: importForm.title.trim() || selected.value.title,
-      format: importForm.format,
       subject: importForm.subject,
       grade: [...importForm.grades].sort((a, b) => a - b),
       tags: importForm.tags
@@ -166,9 +163,6 @@ async function importDesign() {
     notice.value = `Import completato: ${imported.activities.length} ${
       imported.activities.length === 1 ? 'attività creata' : 'attività create'
     }.`
-    if (imported.pdfAsset) {
-      notice.value += ' Il PDF è disponibile come allegato; per la stampa è consigliato PNG.'
-    }
   } catch (err) {
     error.value = err instanceof Error ? err.message : 'Importazione Canva non riuscita'
   } finally {
@@ -236,7 +230,8 @@ onMounted(async () => {
         <h2 class="text-2xl font-bold text-brand-700">Accesso protetto</h2>
         <p class="mt-2 text-slate-600">
           Questo sito richiede un token amministratore per usare Canva. Inserisci il valore di
-          <code class="rounded bg-slate-100 px-1">CANVA_ADMIN_TOKEN</code> configurato sul server.
+          <code class="rounded bg-slate-100 px-1">CANVA_ADMIN_TOKEN</code> configurato tra i
+          secret di Cloudflare Pages.
         </p>
         <form class="mt-4 flex flex-wrap gap-2" @submit.prevent="saveAdminToken">
           <input
@@ -257,18 +252,16 @@ onMounted(async () => {
         <h2 class="text-2xl font-bold text-brand-700">Canva non configurato</h2>
         <p class="mt-2 text-slate-600">
           Per collegare Canva devi creare un’integrazione nel Canva Developer Portal e aggiungere
-          queste variabili al file <code class="rounded bg-slate-100 px-1">.env</code> del server:
+          questi secret al progetto Cloudflare Pages:
         </p>
         <pre class="mt-3 overflow-auto rounded-2xl bg-slate-900 p-4 text-sm text-slate-100">CANVA_CLIENT_ID=il_tuo_client_id
-CANVA_CLIENT_SECRET=il_tuo_client_secret
-APP_BASE_URL={{ status.appBaseUrl }}</pre>
+CANVA_CLIENT_SECRET=il_tuo_client_secret</pre>
         <p class="mt-3 text-sm text-slate-600">
           Redirect URL da autorizzare in Canva:
           <code class="rounded bg-slate-100 px-1">{{ status.redirectUri }}</code>
         </p>
         <p class="mt-2 text-sm text-slate-500">
-          Dopo aver salvato le variabili, riavvia il container. Le credenziali restano solo sul
-          server e non vengono mai esposte al browser.
+          Le credenziali restano lato Cloudflare Functions e non vengono mai esposte al browser.
         </p>
       </div>
 
@@ -389,14 +382,6 @@ APP_BASE_URL={{ status.appBaseUrl }}</pre>
               </label>
 
               <label class="block">
-                <span class="mb-1 block font-semibold text-slate-700">Formato</span>
-                <select v-model="importForm.format" class="fun-input">
-                  <option value="png">PNG — consigliato per la stampa</option>
-                  <option value="pdf">PDF — convertito in PNG per la stampa</option>
-                </select>
-              </label>
-
-              <label class="block">
                 <span class="mb-1 block font-semibold text-slate-700">Materia</span>
                 <select v-model="importForm.subject" class="fun-input">
                   <option v-for="option in SUBJECTS" :key="option.value" :value="option.value">
@@ -434,8 +419,8 @@ APP_BASE_URL={{ status.appBaseUrl }}</pre>
               </GameButton>
 
               <p class="text-xs text-slate-400">
-                Canva esporta il design e il server scarica le pagine. L’operazione può richiedere
-                qualche secondo.
+                Canva esporta il design in PNG e le pagine vengono salvate su Cloudflare R2.
+                L’operazione può richiedere qualche secondo.
               </p>
             </div>
 
@@ -449,15 +434,6 @@ APP_BASE_URL={{ status.appBaseUrl }}</pre>
                 {{ result.activities.length === 1 ? 'attività creata' : 'attività create' }} nel
                 catalogo.
               </p>
-              <a
-                v-if="result.pdfAsset"
-                :href="result.pdfAsset.url"
-                target="_blank"
-                rel="noopener"
-                class="block text-sm font-bold text-brand-700 underline"
-              >
-                Scarica il PDF originale
-              </a>
               <RouterLink to="/schede">
                 <GameButton variant="primary" block>Vai al catalogo</GameButton>
               </RouterLink>
