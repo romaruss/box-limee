@@ -5,8 +5,7 @@ pages_build_output_dir = "dist"
 [[d1_databases]]
 binding = "DB"
 database_name = "limeebox-db"
-# Sostituisci con l'ID restituito da: wrangler d1 create limeebox-db
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "9a614562-e353-4abf-bf6d-3815086e0e4e"
 
 [[r2_buckets]]
 binding = "CANVA_BUCKET"
