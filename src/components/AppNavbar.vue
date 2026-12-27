@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { ROLE_LABELS } from '@shared/roles'
+import { APP_VERSION } from '@/config/app'
 import { routeSectionLabel } from '@/config/navigation'
 import { useAppMenu } from '@/composables/useAppMenu'
 import { useAuthStore } from '@/stores/auth'
@@ -41,6 +42,12 @@ const initial = computed(() => {
     </div>
 
     <div class="ml-auto flex items-center gap-2">
+      <span
+        class="hidden rounded-full bg-white px-2.5 py-1 text-[10px] font-bold text-slate-400 ring-1 ring-brand-100 sm:inline"
+        :title="`Limeebox versione ${APP_VERSION}`"
+      >
+        v{{ APP_VERSION }}
+      </span>
       <span v-if="auth.loading" class="text-sm font-semibold text-slate-400">…</span>
 
       <template v-else-if="auth.isAuthenticated">

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import SmartLink from '@/components/ui/SmartLink.vue'
+import { APP_VERSION } from '@/config/app'
 import {
   ADMIN_NAV_ITEMS,
   NAV_ITEMS,
@@ -52,11 +54,13 @@ function destination(item: NavItem) {
 }
 
 function accessibleLabel(item: NavItem) {
-  return unavailable(item) ? `${item.label}: crea una classe` : item.label
+  if (unavailable(item)) return `${item.label}: crea una classe`
+  return item.external ? `${item.label}: apre Limee in una nuova scheda` : item.label
 }
 
 function itemTitle(item: NavItem) {
-  return unavailable(item) ? 'Crea una classe per usare Estrazione nomi' : item.label
+  if (unavailable(item)) return 'Crea una classe per usare Estrazione nomi'
+  return item.external ? `${item.label} su Limee (nuova scheda)` : item.label
 }
 
 function logout() {
@@ -85,7 +89,10 @@ function logout() {
               <p class="text-[10px] font-bold uppercase tracking-[0.18em] text-white/70">
                 Strumenti Didattici
               </p>
-              <p class="truncate font-display text-xl font-bold">Menu</p>
+              <p class="truncate font-display text-xl font-bold">
+                Menu
+                <span class="text-xs font-semibold text-white/70">v{{ APP_VERSION }}</span>
+              </p>
             </div>
             <button
               type="button"
@@ -164,10 +171,11 @@ function logout() {
                 Naviga
               </h2>
               <div class="grid gap-2">
-                <RouterLink
+                <SmartLink
                   v-for="item in navItems"
                   :key="item.id"
                   :to="destination(item)"
+                  :external="item.external"
                   class="flex min-h-[3rem] items-center gap-3 rounded-2xl px-3 py-2 font-bold transition"
                   :class="
                     unavailable(item)
@@ -188,8 +196,10 @@ function logout() {
                   >
                     Crea classe
                   </span>
-                  <span v-else class="ml-auto text-lg opacity-60" aria-hidden="true">›</span>
-                </RouterLink>
+                  <span v-else class="ml-auto text-lg opacity-60" aria-hidden="true">
+                    {{ item.external ? '↗' : '›' }}
+                  </span>
+                </SmartLink>
               </div>
             </section>
 

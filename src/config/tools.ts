@@ -1,3 +1,5 @@
+import { LIMEE_APP_URL } from './app';
+
 export interface ToolDefinition {
   to: string;
   emoji: string;
@@ -5,6 +7,7 @@ export interface ToolDefinition {
   description: string;
   color: string;
   requiresClass?: boolean;
+  external?: boolean;
 }
 
 export const TOOLS: ToolDefinition[] = [
@@ -24,10 +27,11 @@ export const TOOLS: ToolDefinition[] = [
     color: 'from-fun-teal to-brand-500',
   },
   {
-    to: '/lavagna',
+    to: LIMEE_APP_URL,
     emoji: '🖍️',
     title: 'Lavagna interattiva',
-    description: 'Disegna, scrivi, inserisci immagini e organizza lezioni su pagine infinite.',
+    description: 'Apri Limee: disegna, scrivi e organizza lezioni su pagine infinite.',
     color: 'from-fun-amber to-fun-pink',
+    external: true,
   },
 ];

@@ -55,7 +55,7 @@ export const useAuthStore = defineStore('auth', () => {
       return
     }
 
-    let token = ''
+    let token: string
     try {
       token = await getIdToken(firebaseAuth.currentUser, true)
     } catch {

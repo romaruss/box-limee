@@ -1,5 +1,6 @@
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import type { AccessRole } from '@shared/roles'
+import { LIMEE_APP_URL } from './app'
 
 export interface NavItem {
   id: string
@@ -8,6 +9,7 @@ export interface NavItem {
   icon: string
   minRole?: AccessRole
   requiresClass?: boolean
+  external?: boolean
   prefixes: string[]
   exact?: boolean
 }
@@ -63,8 +65,9 @@ export const NAV_ITEMS: NavItem[] = [
   {
     id: 'lavagna',
     label: 'Lavagna',
-    to: '/lavagna',
+    to: LIMEE_APP_URL,
     icon: '🖍️',
+    external: true,
     prefixes: ['/lavagna'],
   },
   {
@@ -96,6 +99,7 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
 ]
 
 export function isNavItemActive(item: NavItem, route: RouteLocationNormalizedLoaded): boolean {
+  if (item.external) return false
   if (item.exact) return route.path === item.to
   return item.prefixes.some(
     (prefix) => route.path === prefix || route.path.startsWith(`${prefix}/`),

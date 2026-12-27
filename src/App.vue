@@ -17,13 +17,8 @@ const wideRoutes = new Set([
   'attivita-modifica',
   'canva-import',
 ])
-const immersiveRoutes = new Set(['lavagna'])
 const isWide = computed(() => typeof route.name === 'string' && wideRoutes.has(route.name))
-const hideShell = computed(
-  () =>
-    isGameFocused.value ||
-    (typeof route.name === 'string' && immersiveRoutes.has(route.name)),
-)
+const hideShell = computed(() => isGameFocused.value)
 const mobileQuery = window.matchMedia('(max-width: 1023px)')
 const topbarHidden = ref(false)
 let lastScrollTop = 0

@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import GameButton from '@/components/ui/GameButton.vue'
+import { APP_VERSION, LIMEE_SITE_URL } from '@/config/app'
 
 const auth = useAuthStore()
 const route = useRoute()
@@ -36,6 +37,18 @@ async function login() {
         <p class="mt-2 text-slate-500">
           Accedi con Google per creare e salvare le tue schede didattiche.
         </p>
+        <p class="mt-2 text-xs text-slate-400">
+          Lo stesso account Google vale anche per
+          <a
+            :href="LIMEE_SITE_URL"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="font-bold text-brand-600 underline decoration-brand-200 underline-offset-2"
+          >
+            Limee
+          </a>
+          (lavagna interattiva), con un accesso separato per ciascun sito.
+        </p>
       </div>
 
       <p v-if="!auth.configured" class="rounded-2xl bg-fun-amber/15 p-4 text-sm text-slate-700">
@@ -59,6 +72,9 @@ async function login() {
       <p class="mt-5 text-center text-xs leading-relaxed text-slate-400">
         Non salviamo password, email o dati sensibili. Nel nostro database conserviamo solo
         un identificativo pseudonimo e il livello di permesso del tuo account.
+      </p>
+      <p class="mt-3 text-center text-[10px] font-bold text-slate-300">
+        Limeebox v{{ APP_VERSION }}
       </p>
     </div>
   </section>

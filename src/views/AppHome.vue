@@ -106,7 +106,7 @@ const schedeLink = computed(() => {
           </h2>
         </div>
         <span class="hidden text-xs font-semibold text-slate-400 sm:block">
-          Nomi, timer e lavagna sempre a portata di clic
+          Nomi, timer e lavagna Limee sempre a portata di clic
         </span>
       </div>
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -118,6 +118,7 @@ const schedeLink = computed(() => {
           :title="tool.title"
           :description="tool.description"
           :color="tool.color"
+          :external="tool.external === true"
           :disabled="tool.requiresClass === true && namePickerDisabled"
         />
       </div>

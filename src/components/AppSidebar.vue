@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import SmartLink from '@/components/ui/SmartLink.vue'
+import { APP_VERSION } from '@/config/app'
 import {
   ADMIN_NAV_ITEMS,
   NAV_ITEMS,
@@ -47,11 +49,13 @@ function destination(item: NavItem) {
 }
 
 function accessibleLabel(item: NavItem) {
-  return unavailable(item) ? `${item.label}: crea una classe` : item.label
+  if (unavailable(item)) return `${item.label}: crea una classe`
+  return item.external ? `${item.label}: apre Limee in una nuova scheda` : item.label
 }
 
 function itemTitle(item: NavItem) {
-  return unavailable(item) ? 'Crea una classe per usare Estrazione nomi' : item.label
+  if (unavailable(item)) return 'Crea una classe per usare Estrazione nomi'
+  return item.external ? `${item.label} su Limee (nuova scheda)` : item.label
 }
 </script>
 
@@ -68,10 +72,11 @@ function itemTitle(item: NavItem) {
     </RouterLink>
 
     <nav class="no-scrollbar mt-3 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
-      <RouterLink
+      <SmartLink
         v-for="item in visibleItems"
         :key="item.id"
         :to="destination(item)"
+        :external="item.external"
         class="group flex min-h-[3.5rem] flex-col items-center justify-center gap-1 rounded-2xl px-1 text-center transition"
         :class="
           unavailable(item)
@@ -85,7 +90,7 @@ function itemTitle(item: NavItem) {
       >
         <span class="text-xl leading-none" aria-hidden="true">{{ item.icon }}</span>
         <span class="text-[10px] font-bold leading-tight">{{ item.label }}</span>
-      </RouterLink>
+      </SmartLink>
 
       <template v-if="visibleAdminItems.length">
         <div class="mx-2 my-1 border-t border-brand-100" />
@@ -111,6 +116,12 @@ function itemTitle(item: NavItem) {
     </nav>
 
     <div class="mt-2 flex flex-col items-center gap-1 border-t border-brand-100 pt-2">
+      <p
+        class="text-[9px] font-bold tracking-wide text-slate-400"
+        :title="`Limeebox versione ${APP_VERSION}`"
+      >
+        v{{ APP_VERSION }}
+      </p>
       <a
         href="https://github.com/romaruss/limee"
         target="_blank"

@@ -4,6 +4,10 @@ Sito di giochi, schede e strumenti didattici per la scuola primaria.
 
 **Sito online:** https://limeebox.pages.dev
 
+**Limee (lavagna interattiva):** https://limee.pages.dev — progetto separato nel repository [`romaruss/limee`](https://github.com/romaruss/limee). Limeebox non incorpora più la lavagna: i link "Lavagna" aprono Limee in una nuova scheda e la vecchia rotta `/lavagna` reindirizza all'app. I due siti condividono lo stesso account Google (progetto Firebase), ma richiedono un accesso separato per ciascun sito.
+
+La versione mostrata nell'interfaccia viene letta automaticamente da `version` in `package.json`.
+
 ## Architettura
 
 - **Frontend:** Vue 3 + Vite + Tailwind, pubblicato su Cloudflare Pages.
@@ -40,8 +44,6 @@ npm run build
 npm run lint:check
 npm run db:migrate:local
 npm run db:migrate:remote
-npm run lavagna:dev
-npm run lavagna:build
 ```
 
 ## Configurazione Cloudflare
@@ -113,6 +115,11 @@ done
 
 Il comando R2 carica i file mantenendo lo stesso nome già salvato come `objectKey` nella tabella `canva_assets`. Gli eventuali PDF storici restano serviti se presenti in R2 e nel DB; i nuovi import Canva producono solo PNG.
 
-## Lavagna interattiva
+## Limee e lavagna interattiva
 
-La lavagna è disponibile nella rotta `/lavagna` ed è isolata nel pacchetto riutilizzabile [`packages/lavagna`](packages/lavagna/README.md), utilizzabile anche come app standalone o in modalità 2 utenti. Avvio del sito: `npm run dev`; dev/build della sola lavagna standalone: `npm run lavagna:dev` e `npm run lavagna:build`. Per architettura, funzioni e limiti di PiP/trasparenza vedere il README del pacchetto.
+La lavagna interattiva è un'applicazione separata, **Limee**, disponibile su https://limee.pages.dev e nell'app desktop scaricabile dalle [release GitHub](https://github.com/romaruss/limee/releases). Limeebox non contiene più codice né asset della lavagna.
+
+- Navigazione e scheda strumento "Lavagna" → https://limee.pages.dev/app/ (nuova scheda).
+- Rotta legacy `/lavagna` → reindirizzamento automatico a Limee.
+- Login: stesso account Google su entrambi i siti, ma sessione separata per origine; dopo il reindirizzamento può essere richiesto un nuovo accesso.
+- Versioni: Limeebox mostra `version` di `package.json`; Limee mostra la versione del progetto separato.

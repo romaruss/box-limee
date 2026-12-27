@@ -1,7 +1,12 @@
+import { readFileSync } from 'node:fs'
 import { fileURLToPath, URL } from 'node:url'
 
 import { defineConfig, type Plugin } from 'vite'
 import vue from '@vitejs/plugin-vue'
+
+const { version } = JSON.parse(
+  readFileSync(fileURLToPath(new URL('./package.json', import.meta.url)), 'utf8'),
+) as { version: string }
 
 function blockPrivateData(): Plugin {
   return {
@@ -27,31 +32,17 @@ function blockPrivateData(): Plugin {
   }
 }
 
-function wasmOnlyRuntime(): Plugin {
-  return {
-    name: 'lavagna:wasm-only-runtime',
-    apply: 'build',
-    generateBundle(_options, bundle) {
-      for (const file of Object.keys(bundle)) {
-        if (/ort-wasm-simd-threaded-[^/]*\.wasm$/.test(file)) delete bundle[file]
-      }
-    },
-  }
-}
-
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [
-    vue(),
-    blockPrivateData(),
-    wasmOnlyRuntime(),
-  ],
+  plugins: [vue(), blockPrivateData()],
+  define: {
+    __APP_VERSION__: JSON.stringify(version),
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
       '@shared': fileURLToPath(new URL('./shared', import.meta.url)),
-      '@lavagna': fileURLToPath(new URL('./packages/lavagna/src', import.meta.url)),
-    }
+    },
   },
   server: {
     host: true,

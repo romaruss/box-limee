@@ -39,7 +39,7 @@ const router = createRouter({
     {
       path: '/lavagna',
       name: 'lavagna',
-      component: () => import('@/views/LavagnaView.vue'),
+      component: () => import('@/views/LavagnaRedirectView.vue'),
     },
     {
       path: '/campionati',

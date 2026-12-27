@@ -43,3 +43,5 @@ interface DocumentPictureInPicture {
 interface Window {
   documentPictureInPicture?: DocumentPictureInPicture;
 }
+
+declare const __APP_VERSION__: string;

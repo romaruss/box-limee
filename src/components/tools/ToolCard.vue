@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SmartLink from '@/components/ui/SmartLink.vue';
+
 withDefaults(
   defineProps<{
     to: string;
@@ -9,6 +11,7 @@ withDefaults(
     disabled?: boolean;
     disabledTo?: string;
     disabledLabel?: string;
+    external?: boolean;
   }>(),
   {
     description: '',
@@ -16,13 +19,15 @@ withDefaults(
     disabled: false,
     disabledTo: '/classi',
     disabledLabel: 'Crea classe',
+    external: false,
   },
 );
 </script>
 
 <template>
-  <RouterLink
+  <SmartLink
     :to="disabled ? disabledTo : to"
+    :external="external && !disabled"
     class="group relative flex min-h-[5.25rem] items-center gap-3 overflow-visible rounded-3xl bg-white p-3 shadow-fun ring-1 ring-brand-100 transition duration-200 hover:-translate-y-0.5 hover:shadow-fun-lg"
     :class="disabled ? 'bg-slate-50 ring-slate-200' : ''"
     :aria-label="disabled ? `${title}: ${disabledLabel}` : title"
@@ -44,6 +49,12 @@ withDefaults(
           {{ title }}
         </h2>
         <span
+          v-if="external && !disabled"
+          class="rounded-full bg-fun-amber/20 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-amber-700"
+        >
+          Limee
+        </span>
+        <span
           v-if="disabled"
           class="rounded-full bg-slate-200 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-slate-500"
         >
@@ -63,7 +74,7 @@ withDefaults(
       :class="disabled ? 'text-slate-300' : 'text-brand-300'"
       aria-hidden="true"
     >
-      ›
+      {{ external && !disabled ? '↗' : '›' }}
     </span>
 
     <div
@@ -74,5 +85,5 @@ withDefaults(
       <span class="whitespace-nowrap">➕ {{ disabledLabel }}</span>
       <span class="absolute left-1/2 top-full -translate-x-1/2 border-4 border-transparent border-t-slate-900" />
     </div>
-  </RouterLink>
+  </SmartLink>
 </template>
